@@ -713,18 +713,14 @@ export default function KanjiPracticeTab({
               <button
                 type="button"
                 onClick={() => setScopeMode('scoped')}
-                title={
-                  selectedLessonId <= 25
-                    ? 'Chỉ dùng từ ghép & câu có Kanji trong phạm vi N5 (Bài 1–25), ẩn/chuyển Hiragana các chữ ngoài phạm vi'
-                    : 'Chỉ dùng từ ghép & câu có Kanji trong phạm vi 50 bài, ẩn/chuyển Hiragana các chữ ngoài 50 bài'
-                }
+                title={`Chỉ dùng từ ghép & câu có Kanji đã học từ Bài 1 đến Bài ${selectedLessonId}, chuyển Hiragana các chữ chưa học`}
                 className={`px-2.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
                   scopeMode === 'scoped'
                     ? 'bg-emerald-600 text-white shadow-sm'
                     : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
                 }`}
               >
-                🎯 Kanji trong phạm vi ({selectedLessonId <= 25 ? 'N5: B1–25' : '50 bài'})
+                🎯 Kanji đã học ({selectedLessonId === 1 ? 'Bài 1' : `Bài 1–${selectedLessonId}`})
               </button>
               <button
                 type="button"

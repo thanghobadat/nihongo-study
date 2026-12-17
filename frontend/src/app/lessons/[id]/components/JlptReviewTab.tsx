@@ -440,19 +440,18 @@ export default function JlptReviewTab({
     [sectionsMeta, bankLevel]
   );
 
-  // Kiểm tra câu hỏi Mondai 1 (kanji_yomi) / Mondai 2 (hyouki) có từ mục tiêu nằm trong phạm vi Kanji của cấp độ hiện tại không
+  // Kiểm tra câu hỏi Mondai 1 (kanji_yomi) / Mondai 2 (hyouki) có từ mục tiêu nằm trong phạm vi Kanji đã học (Bài 1..selectedLessonId) không
   const isDirectKanjiQuestionInScope = useCallback(
     (q: JlptQuestion): boolean => {
-      const qLessonId = q.lesson_id || selectedLessonId;
       if (q.mondai === 'kanji_yomi') {
         const m = (q.stem_kanji || '').match(/【([^】]+)】/);
         if (m && m[1]) {
-          return isWordInKanjiScope(m[1], qLessonId);
+          return isWordInKanjiScope(m[1], selectedLessonId);
         }
       } else if (q.mondai === 'hyouki') {
         const correctAns = q.choices?.[q.answer] || '';
         if (correctAns) {
-          return isWordInKanjiScope(correctAns, qLessonId);
+          return isWordInKanjiScope(correctAns, selectedLessonId);
         }
       }
       return true;
@@ -476,11 +475,25 @@ export default function JlptReviewTab({
       Array.isArray(existing.questions) &&
       existing.questions.length > 0
     ) {
+      const filteredExisting =
+        scriptMode === 'scoped'
+          ? existing.questions.filter(
+              (q: JlptQuestion) =>
+                existing.graded?.[q.id] !== undefined || isDirectKanjiQuestionInScope(q)
+            )
+          : existing.questions;
+      const effectiveExistingQuestions =
+        filteredExisting.length > 0 ? filteredExisting : existing.questions;
+      const safeIndex = Math.min(
+        existing.currentIndex || 0,
+        Math.max(0, effectiveExistingQuestions.length - 1)
+      );
+
       setActiveCard(card);
       setActiveScope(existing.scope);
-      setQuestions(existing.questions);
+      setQuestions(effectiveExistingQuestions);
       setPassages(existing.passages || {});
-      setCurrentIndex(existing.currentIndex || 0);
+      setCurrentIndex(safeIndex);
       setAnswers(existing.answers || {});
       setGraded(existing.graded || {});
       setFlagged(existing.flagged || {});
@@ -687,11 +700,10 @@ export default function JlptReviewTab({
     (q: JlptQuestion, mode: 'scoped' | 'full'): string => {
       const kanjiStem = q.stem_kanji || q.stem_kana || '';
       const kanaStem = q.stem_kana || q.stem_kanji || '';
-      const qLessonId = q.lesson_id || selectedLessonId;
 
       if (mode === 'full') return kanjiStem;
 
-      return convertTextToScopedKanji(kanjiStem, kanaStem, qLessonId, {
+      return convertTextToScopedKanji(kanjiStem, kanaStem, selectedLessonId, {
         preserveBracketedTarget: q.mondai === 'kanji_yomi'
       });
     },
@@ -704,25 +716,24 @@ export default function JlptReviewTab({
       if (q.mondai === 'hyouki' || q.mondai === 'kanji_yomi') {
         return q.choices || [];
       }
-      const qLessonId = q.lesson_id || selectedLessonId;
 
       if (mode === 'full') {
         return q.choices_kanji || q.choices || q.choices_kana || [];
       }
 
-      // mode === 'scoped': Giữ Kanji trong phạm vi (N5: L1-25, N4: L1-50), chuyển Kanji ngoài phạm vi sang Hiragana
+      // mode === 'scoped': Chỉ giữ Kanji đã học từ Bài 1 -> selectedLessonId, chuyển Kanji chưa học sang Hiragana
       if (
         Array.isArray(q.choices_kanji) &&
         Array.isArray(q.choices_kana) &&
         q.choices_kanji.length === q.choices_kana.length
       ) {
         return q.choices_kanji.map((kChoice, idx) =>
-          convertTextToScopedKanji(kChoice, q.choices_kana![idx], qLessonId)
+          convertTextToScopedKanji(kChoice, q.choices_kana![idx], selectedLessonId)
         );
       }
 
       const raw = q.choices || q.choices_kanji || q.choices_kana || [];
-      return raw.map((c) => convertTextToScopedKanji(c, c, qLessonId));
+      return raw.map((c) => convertTextToScopedKanji(c, c, selectedLessonId));
     },
     [selectedLessonId]
   );
@@ -1207,11 +1218,7 @@ export default function JlptReviewTab({
             <button
               type="button"
               onClick={() => setScriptMode('scoped')}
-              title={
-                selectedLessonId <= 25
-                  ? 'Đang học N5 (Bài 1–25): Giữ chữ Kanji thuộc Bài 1–25, tự động chuyển chữ Kanji ngoài phạm vi (Bài 26–50 & ngoài 50 bài) sang Hiragana'
-                  : 'Đang học N4 (Bài 26–50): Giữ chữ Kanji của cả 50 bài, tự động chuyển chữ Kanji ngoài 50 bài sang Hiragana'
-              }
+              title={`Chỉ hiển thị chữ Kanji đã học từ Bài 1 đến Bài ${selectedLessonId}; tự động chuyển toàn bộ chữ Kanji chưa học (từ Bài ${selectedLessonId + 1} trở đi hoặc ngoài 50 bài) sang Hiragana`}
               className={`px-2.5 py-1.5 text-xs font-bold rounded-lg transition-all cursor-pointer flex items-center gap-1 ${
                 scriptMode === 'scoped'
                   ? 'bg-emerald-600 text-white shadow-md'
@@ -1220,7 +1227,7 @@ export default function JlptReviewTab({
             >
               <span>🎯</span>
               <span>
-                Kanji trong phạm vi ({selectedLessonId <= 25 ? 'N5: B1–25' : '50 bài'})
+                Kanji đã học ({selectedLessonId === 1 ? 'Bài 1' : `Bài 1–${selectedLessonId}`})
               </span>
             </button>
             <button
@@ -1627,7 +1634,7 @@ export default function JlptReviewTab({
           Boolean(linkedPassage) &&
           ['cloze', 'short', 'medium', 'info'].includes(linkedPassage?.kind || '');
 
-        const qLessonId = q.lesson_id || selectedLessonId;
+        const qLessonId = selectedLessonId;
         const displayChoices = getSmartDisplayChoices(q, scriptMode);
 
         const hideSpokenChoicesText =
@@ -1830,7 +1837,13 @@ export default function JlptReviewTab({
                       </span>
                       {linkedPassage.title && (
                         <h4 className="text-base font-black text-white mt-0.5">
-                          {linkedPassage.title}
+                          {scriptMode === 'full'
+                            ? linkedPassage.title
+                            : convertTextToScopedKanji(
+                                linkedPassage.title,
+                                linkedPassage.title,
+                                qLessonId
+                              )}
                         </h4>
                       )}
                     </div>

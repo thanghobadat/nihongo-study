@@ -5,6 +5,13 @@ const nextConfig: NextConfig = {
   typescript: {
     ignoreBuildErrors: true,
   },
+  ...(process.env.NODE_ENV !== "production"
+    ? {
+        experimental: {
+          clientRouterFilter: false,
+        },
+      }
+    : {}),
   outputFileTracingRoot: path.join(__dirname, ".."),
   outputFileTracingIncludes: {
     "/api/[...path]": [

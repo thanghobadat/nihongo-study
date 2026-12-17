@@ -1,5 +1,6 @@
 // website/frontend/src/app/utils/kanjiOverhaulHelper.ts
 import { KanjiItemData, shuffleArray } from './kanjiPracticeHelper';
+import { getScopedKanjiFirstCharIndex } from './scopedKanjiLexicon';
 
 /**
  * Bản đồ phân rã từ ghép Hán tự N5/N4 sang các chữ Hán cấu thành và âm đọc tương ứng.
@@ -807,13 +808,13 @@ const KANJI_CHAR_REGEX = /[\u4E00-\u9FAF\u3400-\u4DBF]/;
 const KANJI_GLOBAL_REGEX = /[\u4E00-\u9FAF\u3400-\u4DBF]/g;
 
 /**
- * Xác định giới hạn bài học Kanji tối đa theo phạm vi cấp độ hiện tại:
- * - Khi học Bài 1..25 (N5): Phạm vi cho phép là Bài 1..25 (179 chữ Kanji).
- * - Khi học Bài 26..50 (N4): Phạm vi cho phép là toàn bộ Bài 1..50 (285 chữ Kanji).
+ * Xác định giới hạn bài học Kanji tối đa theo tiến độ lũy tiến thực tế của người học:
+ * - Khi luyện tập ở Bài N (1..50): Chỉ cho phép hiển thị chữ Hán thuộc Bài 1..N.
+ * - Mọi chữ Hán thuộc các bài sau (> N) hoặc nằm ngoài 50 bài đều được chuyển về Hiragana.
  */
 export function getMaxKanjiLessonForScope(lessonId: number): number {
-  const id = Number(lessonId) || 1;
-  return id <= 25 ? 25 : 50;
+  const id = Math.floor(Number(lessonId) || 1);
+  return Math.min(50, Math.max(1, id));
 }
 
 /**
@@ -916,25 +917,143 @@ const STANDALONE_SCOPED_LEXICON: Array<{
 ];
 
 /**
- * Áp dụng thay thế từ điển phạm vi lên một chuỗi đơn lẻ (ví dụ: choices, pieces, speaker, câu ví dụ).
+ * Chuyển đổi chữ số đi kèm lượng từ biến âm sang Hiragana khi chữ Hán lượng từ chưa nằm trong phạm vi đã học.
  */
-export function applyStandaloneScopedReplacements(text: string, lessonId: number): string {
-  if (!text || !KANJI_CHAR_REGEX.test(text)) return text;
-  const isN5 = getMaxKanjiLessonForScope(lessonId) <= 25;
+function applyOutOfScopeCounterFallbacks(text: string, lessonId: number): string {
   let result = text;
-  for (const entry of STANDALONE_SCOPED_LEXICON) {
-    if (result.includes(entry.kanji)) {
-      const replacement = isN5 ? entry.scopedN5 : entry.scopedN4;
-      if (replacement !== entry.kanji) {
-        result = result.split(entry.kanji).join(replacement);
-      }
-    }
+  if (!KANJI_CHAR_REGEX.test(result)) return result;
+
+  if (!isKanjiCharInScope('階', lessonId) && result.includes('階')) {
+    result = result
+      .replace(/([3３])階/g, '$1がい')
+      .replace(/([0-9０-９])階/g, '$1かい');
+  }
+  if (!isKanjiCharInScope('本', lessonId) && result.includes('本')) {
+    result = result
+      .replace(/([168１６８]|10|１０)本/g, '$1ぽん')
+      .replace(/([3３])本/g, '$1ぼん')
+      .replace(/([24579２４５７９])本/g, '$1ほん');
+  }
+  if (!isKanjiCharInScope('匹', lessonId) && result.includes('匹')) {
+    result = result
+      .replace(/([168１６８]|10|１０)匹/g, '$1ぴき')
+      .replace(/([3３])匹/g, '$1びき')
+      .replace(/([24579２４５７９])匹/g, '$1ひき');
+  }
+  if (!isKanjiCharInScope('杯', lessonId) && result.includes('杯')) {
+    result = result
+      .replace(/([168１６８]|10|１０)杯/g, '$1ぱい')
+      .replace(/([3３])杯/g, '$1ばい')
+      .replace(/([24579２４５７９])杯/g, '$1はい');
+  }
+  if (!isKanjiCharInScope('分', lessonId) && result.includes('分')) {
+    result = result
+      .replace(/([13468１３４６８]|10|１０|0|０)分/g, '$1ぷん')
+      .replace(/([2579２５７９])分/g, '$1ふん');
+  }
+  if (!isKanjiCharInScope('冊', lessonId) && result.includes('冊')) {
+    result = result.replace(/([0-9０-９])冊/g, '$1さつ');
+  }
+  if (!isKanjiCharInScope('歳', lessonId) && result.includes('歳')) {
+    result = result.replace(/([0-9０-９])歳/g, '$1さい');
+  }
+  if (!isKanjiCharInScope('回', lessonId) && result.includes('回')) {
+    result = result.replace(/([0-9０-９])回/g, '$1かい');
+  }
+  if (!isKanjiCharInScope('番', lessonId) && result.includes('番')) {
+    result = result.replace(/([0-9０-９])番/g, '$1ばん');
+  }
+  if (!isKanjiCharInScope('枚', lessonId) && result.includes('枚')) {
+    result = result.replace(/([0-9０-９])枚/g, '$1まい');
+  }
+  if (!isKanjiCharInScope('台', lessonId) && result.includes('台')) {
+    result = result.replace(/([0-9０-９])台/g, '$1だい');
   }
   return result;
 }
 
 /**
- * Chuyển đổi 1 từ vựng đơn lẻ sang dạng hiển thị theo phạm vi Kanji (N5: Bài 1-25, N4: Bài 1-50).
+ * Áp dụng thay thế từ điển phạm vi lũy tiến (Bài 1 -> lessonId) lên một chuỗi đơn lẻ
+ * (ví dụ: choices không có choices_kana, pieces.items, passage.title, speaker, cụm lệch khoảng trắng).
+ */
+export function applyStandaloneScopedReplacements(text: string, lessonId: number): string {
+  if (!text || !KANJI_CHAR_REGEX.test(text)) return text;
+  if (isWordInKanjiScope(text, lessonId)) return text;
+
+  let result = text;
+
+  // Xử lý danh từ ghép tên riêng + danh từ chung: 神戸 (ngoài 50 bài) + 病院 (Bài 17)
+  if (result.includes('神戸病院')) {
+    const kobeHosp = isWordInKanjiScope('病院', lessonId) ? 'こうべ病院' : 'こうべびょういん';
+    result = result.split('神戸病院').join(kobeHosp);
+    if (!KANJI_CHAR_REGEX.test(result) || isWordInKanjiScope(result, lessonId)) {
+      return result;
+    }
+  }
+
+  // Quét trái-sang-phải ưu tiên khớp dài nhất (Longest-Match-First) trên từ điển toàn khóa 50 bài
+  const firstCharIndex = getScopedKanjiFirstCharIndex();
+  let scanned = '';
+  for (let i = 0; i < result.length; ) {
+    const ch = result[i];
+    const bucket = firstCharIndex.get(ch);
+    let matched: readonly [string, string] | null = null;
+    if (bucket) {
+      for (let b = 0; b < bucket.length; b++) {
+        const pair = bucket[b];
+        if (result.startsWith(pair[0], i)) {
+          matched = pair;
+          break;
+        }
+      }
+    }
+
+    if (matched) {
+      const [kanjiKey, kanaVal] = matched;
+      if (isWordInKanjiScope(kanjiKey, lessonId)) {
+        const nextChar = result[i + kanjiKey.length];
+        if (nextChar && KANJI_CHAR_REGEX.test(nextChar) && !isKanjiCharInScope(nextChar, lessonId)) {
+          scanned += ch;
+          i += 1;
+        } else {
+          scanned += kanjiKey;
+          i += kanjiKey.length;
+        }
+      } else {
+        scanned += kanaVal;
+        i += kanjiKey.length;
+      }
+    } else {
+      scanned += ch;
+      i += 1;
+    }
+  }
+
+  result = scanned;
+
+  if (!KANJI_CHAR_REGEX.test(result) || isWordInKanjiScope(result, lessonId)) {
+    return result;
+  }
+
+  // Fallback lượng từ đi kèm chữ số (ví dụ chữ số full-width ３階 -> ３がい)
+  result = applyOutOfScopeCounterFallbacks(result, lessonId);
+
+  if (!KANJI_CHAR_REGEX.test(result) || isWordInKanjiScope(result, lessonId)) {
+    return result;
+  }
+
+  // Fallback từ điển tĩnh bổ trợ
+  for (const entry of STANDALONE_SCOPED_LEXICON) {
+    if (result.includes(entry.kanji) && !isWordInKanjiScope(entry.kanji, lessonId)) {
+      result = result.split(entry.kanji).join(entry.kana);
+    }
+  }
+
+  return result;
+}
+
+/**
+ * Chuyển đổi 1 từ vựng đơn lẻ sang dạng hiển thị theo phạm vi Kanji lũy tiến (Bài 1..lessonId).
  */
 export function convertWordToScopedKanji(
   kanjiWord?: string,
@@ -946,26 +1065,35 @@ export function convertWordToScopedKanji(
   if (!kWord) return hWord;
   if (!KANJI_CHAR_REGEX.test(kWord)) return kWord;
 
-  // Trường hợp từ ghép hỗn hợp đặc biệt như 神戸病院 -> こうべ病院 (giữ 病院 Bài 17)
   if (kWord.includes('神戸病院')) {
-    return kWord.replace('神戸病院', 'こうべ病院');
+    const kobeHosp = isWordInKanjiScope('病院', lessonId) ? 'こうべ病院' : 'こうべびょういん';
+    const replaced = kWord.split('神戸病院').join(kobeHosp);
+    return isWordInKanjiScope(replaced, lessonId)
+      ? replaced
+      : applyStandaloneScopedReplacements(replaced, lessonId);
   }
 
   if (isWordInKanjiScope(kWord, lessonId)) {
     return kWord;
   }
 
-  if (hWord) {
+  if (hWord && hWord !== kWord && !KANJI_CHAR_REGEX.test(hWord)) {
     return hWord;
   }
 
   return applyStandaloneScopedReplacements(kWord, lessonId);
 }
 
+function getTrailingHiragana(token: string): string {
+  const m = token.match(/([\u3040-\u309F]+)$/);
+  return m ? m[1] : '';
+}
+
 /**
- * Chuyển đổi thông minh một câu văn / đoạn văn / phương án lựa chọn sang chế độ "🎯 Kanji trong phạm vi":
- * - Giữ nguyên các từ có toàn bộ chữ Hán thuộc phạm vi (Bài 1..25 cho N5; Bài 1..50 cho N4).
- * - Chuyển các từ có chữ Hán nằm ngoài phạm vi sang Hiragana tương ứng từ chuỗi kanaText (hoặc từ điển).
+ * Chuyển đổi thông minh một câu văn / đoạn văn / phương án lựa chọn sang chế độ "🎯 Kanji đã học (Bài 1..lessonId)":
+ * - Giữ nguyên các từ có toàn bộ chữ Hán thuộc phạm vi Bài 1..lessonId.
+ * - Chuyển toàn bộ các từ chứa chữ Hán chưa học (> lessonId hoặc ngoài 50 bài) sang Hiragana tương ứng.
+ * - Chịu lỗi lệch khoảng trắng cục bộ giữa chuỗi Kanji và Kana (ví dụ: "もう一杯" vs "もう いっぱい").
  */
 export function convertTextToScopedKanji(
   kanjiText?: string,
@@ -978,45 +1106,142 @@ export function convertTextToScopedKanji(
   if (!kStr) return '';
   if (!KANJI_CHAR_REGEX.test(kStr)) return kStr;
 
-  const splitRegex = /(\s+|、|。|「|」|（[^）]+）|【[^】]+】|：|\n)/;
-  const kTokens = kStr.split(splitRegex);
-  const hTokens = hStr.split(splitRegex);
-
-  if (kTokens.length === hTokens.length) {
-    const outTokens = kTokens.map((kTok, idx) => {
-      const hTok = hTokens[idx];
-      if (!kTok || !KANJI_CHAR_REGEX.test(kTok)) return kTok;
-
-      // Xử lý cụm trong ngoặc 【...】 (Mondai 1 kanji_yomi / Mondai 2 hyouki)
-      if (kTok.startsWith('【') && kTok.endsWith('】')) {
-        if (options?.preserveBracketedTarget) {
-          return kTok;
+  const convertBracketAwareStandalone = (segment: string): string => {
+    if (!segment || !KANJI_CHAR_REGEX.test(segment)) return segment;
+    if (!segment.includes('【')) {
+      return applyStandaloneScopedReplacements(segment, lessonId);
+    }
+    return segment
+      .split(/(【[^】]*】)/)
+      .map((part) => {
+        if (!part || !KANJI_CHAR_REGEX.test(part)) return part;
+        if (part.startsWith('【') && part.endsWith('】')) {
+          if (options?.preserveBracketedTarget) return part;
+          const inner = part.slice(1, -1);
+          return `【${convertWordToScopedKanji(inner, '', lessonId)}】`;
         }
-        const innerK = kTok.slice(1, -1);
-        const innerH = hTok.startsWith('【') && hTok.endsWith('】') ? hTok.slice(1, -1) : innerK;
-        return `【${convertWordToScopedKanji(innerK, innerH, lessonId)}】`;
-      }
+        return applyStandaloneScopedReplacements(part, lessonId);
+      })
+      .join('');
+  };
 
-      // Trường hợp 神戸病院 + trợ từ (ví dụ: 神戸病院の -> こうべ病院の)
-      if (kTok.includes('神戸病院')) {
-        return kTok.replace('神戸病院', 'こうべ病院');
-      }
-
-      // Nếu toàn bộ chữ Hán trong token đều thuộc phạm vi -> giữ nguyên Kanji!
-      if (isWordInKanjiScope(kTok, lessonId)) {
-        return kTok;
-      }
-
-      // Nếu token có chữ Hán ngoài phạm vi -> dùng token Hiragana tương ứng (hoặc fallback từ điển)
-      if (hTok && hTok !== kTok && !KANJI_CHAR_REGEX.test(hTok)) {
-        return hTok;
-      }
-      return applyStandaloneScopedReplacements(kTok, lessonId);
-    });
-    return outTokens.join('');
+  if (kStr === hStr) {
+    return convertBracketAwareStandalone(kStr);
   }
 
-  return applyStandaloneScopedReplacements(kStr, lessonId);
+  const convertAlignedToken = (kTok: string, hTok: string): string => {
+    if (!kTok || !KANJI_CHAR_REGEX.test(kTok)) return kTok;
+
+    if (kTok.startsWith('【') && kTok.endsWith('】')) {
+      if (options?.preserveBracketedTarget) {
+        return kTok;
+      }
+      const innerK = kTok.slice(1, -1);
+      const innerH = hTok && hTok.startsWith('【') && hTok.endsWith('】') ? hTok.slice(1, -1) : '';
+      return `【${convertWordToScopedKanji(innerK, innerH, lessonId)}】`;
+    }
+
+    if (kTok.startsWith('（') && kTok.endsWith('）')) {
+      const innerK = kTok.slice(1, -1);
+      const innerH = hTok && hTok.startsWith('（') && hTok.endsWith('）') ? hTok.slice(1, -1) : innerK;
+      return `（${convertTextToScopedKanji(innerK, innerH, lessonId, options)}）`;
+    }
+
+    if (kTok.includes('神戸病院')) {
+      const kobeHosp = isWordInKanjiScope('病院', lessonId) ? 'こうべ病院' : 'こうべびょういん';
+      const replaced = kTok.split('神戸病院').join(kobeHosp);
+      return isWordInKanjiScope(replaced, lessonId)
+        ? replaced
+        : applyStandaloneScopedReplacements(replaced, lessonId);
+    }
+
+    if (isWordInKanjiScope(kTok, lessonId)) {
+      return kTok;
+    }
+
+    if (hTok && hTok !== kTok && !KANJI_CHAR_REGEX.test(hTok)) {
+      return hTok;
+    }
+
+    return applyStandaloneScopedReplacements(kTok, lessonId);
+  };
+
+  const clauseSplitRegex = /([。！？\n「」：、]|（[^）]*）|【[^】]*】)/;
+  const kClauses = kStr.split(clauseSplitRegex);
+  const hClauses = hStr.split(clauseSplitRegex);
+
+  if (kClauses.length !== hClauses.length) {
+    return convertBracketAwareStandalone(kStr);
+  }
+
+  const outClauses = kClauses.map((kClause, cIdx) => {
+    const hClause = hClauses[cIdx];
+    if (!kClause || !KANJI_CHAR_REGEX.test(kClause)) return kClause;
+
+    if (
+      (kClause.startsWith('【') && kClause.endsWith('】')) ||
+      (kClause.startsWith('（') && kClause.endsWith('）'))
+    ) {
+      return convertAlignedToken(kClause, hClause);
+    }
+
+    const kWords = kClause.split(/(\s+)/);
+    const hWords = hClause.split(/(\s+)/);
+
+    if (kWords.length === hWords.length) {
+      return kWords.map((kw, wIdx) => convertAlignedToken(kw, hWords[wIdx])).join('');
+    }
+
+    // Chịu lệch khoảng trắng cục bộ trong cùng 1 mệnh đề: gióng từ 2 đầu trái & phải, phần giữa dùng từ điển
+    const kNonWsIdx: number[] = [];
+    const hNonWsIdx: number[] = [];
+    for (let i = 0; i < kWords.length; i++) {
+      if (kWords[i] && !/^\s+$/.test(kWords[i])) kNonWsIdx.push(i);
+    }
+    for (let i = 0; i < hWords.length; i++) {
+      if (hWords[i] && !/^\s+$/.test(hWords[i])) hNonWsIdx.push(i);
+    }
+
+    const minCount = Math.min(kNonWsIdx.length, hNonWsIdx.length);
+    const alignedHForK = new Map<number, string>();
+
+    let left = 0;
+    while (left < minCount) {
+      const kw = kWords[kNonWsIdx[left]];
+      const hw = hWords[hNonWsIdx[left]];
+      const kTail = getTrailingHiragana(kw);
+      const canPair = kw === hw || (kTail.length > 0 && hw.endsWith(kTail));
+      if (!canPair) break;
+      alignedHForK.set(kNonWsIdx[left], hw);
+      left++;
+    }
+
+    let right = 0;
+    while (right < minCount - left) {
+      const kPos = kNonWsIdx[kNonWsIdx.length - 1 - right];
+      const hPos = hNonWsIdx[hNonWsIdx.length - 1 - right];
+      const kw = kWords[kPos];
+      const hw = hWords[hPos];
+      const kTail = getTrailingHiragana(kw);
+      const canPair = kw === hw || (kTail.length > 0 && hw.endsWith(kTail));
+      if (!canPair) break;
+      alignedHForK.set(kPos, hw);
+      right++;
+    }
+
+    return kWords
+      .map((kw, wIdx) => {
+        if (!kw || /^\s+$/.test(kw) || !KANJI_CHAR_REGEX.test(kw)) return kw;
+        const pairedH = alignedHForK.get(wIdx);
+        if (pairedH !== undefined) {
+          return convertAlignedToken(kw, pairedH);
+        }
+        return convertBracketAwareStandalone(kw);
+      })
+      .join('');
+  });
+
+  return outClauses.join('');
 }
 
 /**

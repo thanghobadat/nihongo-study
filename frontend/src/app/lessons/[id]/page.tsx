@@ -3129,7 +3129,7 @@ export default function LessonDetailsPage({ params }: { params: Promise<{ id: st
   // Base pool of vocabulary items depending on Kanji mode
   const visibleVocabPool = useMemo(() => {
     if (showKanjiInVocab) {
-      return vocabItems.filter(item => hasLessonKanji(item.hiragana, kanjiItems));
+      return vocabItems.filter(item => hasLessonKanji(item.hiragana, kanjiItems, item.kanji_word));
     }
     return vocabItems;
   }, [vocabItems, showKanjiInVocab, kanjiItems]);

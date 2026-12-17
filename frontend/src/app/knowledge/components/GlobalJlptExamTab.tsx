@@ -1400,11 +1400,7 @@ export default function GlobalJlptExamTab({
             <button
               type="button"
               onClick={() => setScriptMode('scoped')}
-              title={
-                maxScopeLessonId <= 25
-                  ? 'Phạm vi N5 (Bài 1–25): Giữ chữ Kanji thuộc Bài 1–25, tự động chuyển chữ Kanji ngoài phạm vi (Bài 26–50 & ngoài 50 bài) sang Hiragana'
-                  : 'Phạm vi N4 / 50 bài: Giữ chữ Kanji của cả 50 bài, tự động chuyển chữ Kanji ngoài 50 bài sang Hiragana'
-              }
+              title={`Chỉ hiển thị chữ Kanji thuộc phạm vi Bài 1 đến Bài ${maxScopeLessonId}; tự động chuyển chữ Kanji ngoài phạm vi đang chọn sang Hiragana`}
               className={`px-2.5 py-1.5 text-xs font-bold rounded-lg transition-all cursor-pointer flex items-center gap-1 ${
                 scriptMode === 'scoped'
                   ? 'bg-emerald-600 text-white shadow-md'
@@ -1413,7 +1409,7 @@ export default function GlobalJlptExamTab({
             >
               <span>🎯</span>
               <span>
-                Kanji trong phạm vi ({maxScopeLessonId <= 25 ? 'N5: B1–25' : '50 bài'})
+                Kanji trong phạm vi ({maxScopeLessonId === 1 ? 'Bài 1' : `Bài 1–${maxScopeLessonId}`})
               </span>
             </button>
             <button
@@ -2274,7 +2270,13 @@ export default function GlobalJlptExamTab({
                       </span>
                       {linkedPassage.title && (
                         <h4 className="text-base font-black text-white mt-0.5">
-                          {linkedPassage.title}
+                          {scriptMode === 'full'
+                            ? linkedPassage.title
+                            : convertTextToScopedKanji(
+                                linkedPassage.title,
+                                linkedPassage.title,
+                                qScopeLessonId
+                              )}
                         </h4>
                       )}
                     </div>
